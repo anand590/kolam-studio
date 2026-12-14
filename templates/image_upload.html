@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Generate Kolam from Image</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #121212;
+            color: #E0E0E0;
+            text-align: center;
+            margin: 0;
+            padding-top: 50px;
+        }
+        .container {
+            max-width: 500px;
+            margin: 0 auto;
+            padding: 40px;
+            background-color: #1E1E1E;
+            border-radius: 8px;
+            box-shadow: 0 8px 16px rgba(0,0,0,0.3);
+        }
+        h1 {
+            color: #E0E0E0;
+            margin-bottom: 30px;
+        }
+        input[type="file"] {
+            display: block;
+            margin: 20px auto;
+            padding: 10px;
+            border: 2px dashed #555;
+            background-color: #333;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+        button {
+            padding: 15px 30px;
+            font-size: 16px;
+            color: white;
+            background-color: #4CAF50;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        button:hover {
+            background-color: #45a049;
+        }
+        button:disabled {
+            background-color: #757575;
+            cursor: not-allowed;
+        }
+        #status {
+            margin-top: 20px;
+            font-weight: bold;
+            color: #8C9EFF;
+            min-height: 20px;
+        }
+        a {
+            color: #8C9EFF;
+            display: inline-block;
+            margin-top: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Generate Kolam from Image</h1>
+        <p>Upload an image with clear lines or edges.</p>
+        <form id="upload-form">
+            <input type="file" id="image-input" name="image" accept="image/*" required>
+            <button type="submit" id="generate-btn">Generate Kolam</button>
+        </form>
+        <div id="status"></div>
+        <a href="/">Back to Home</a>
+    </div>
+
+    <script>
+        document.getElementById('upload-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const form = e.target;
+            const imageInput = document.getElementById('image-input');
+            const generateBtn = document.getElementById('generate-btn');
+            const statusDiv = document.getElementById('status');
+            if (imageInput.files.length === 0) {
+                statusDiv.innerText = 'Please select an image file.';
+                return;
+            }
+            generateBtn.disabled = true;
+            statusDiv.innerText = 'Processing image... This may take a moment.';
+            const formData = new FormData(form);
+            try {
+                const response = await fetch('/api/process_image', { method: 'POST', body: formData });
+                if (!response.ok) {
+                    const errorData = await response.json();
+                    throw new Error(errorData.error || 'Failed to process image.');
+                }
+                const kolamData = await response.json();
+                sessionStorage.setItem('imageKolam', JSON.stringify(kolamData));
+                window.location.href = '/image-draw';
+            } catch (error) {
+                console.error('Error:', error);
+                statusDiv.innerText = `Error: ${error.message}`;
+                generateBtn.disabled = false;
+            }
+        });
+    </script>
+</body>
+</html>

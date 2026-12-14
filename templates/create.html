@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kolam Editor</title>
+<style>
+    body { font-family: Arial, sans-serif; text-align: center; margin: 0; padding: 20px; background-color: #121212; color: #E0E0E0; }
+    h2 { color: #E0E0E0; margin-bottom: 20px; }
+    #main-container { display: flex; justify-content: center; align-items: flex-start; gap: 20px; }
+    .canvas-scroll { overflow: visible; max-width: 100%; border-radius: 8px; }
+    
+    #canvas-container {
+        position: relative;
+        flex: none;
+    }
+    canvas { box-sizing: border-box;
+        cursor:crosshair; border: 1px solid #444; 
+        position: absolute; top: 0; left: 0;
+    }
+    #main-canvas { background-color: transparent; z-index: 2; }
+
+    .controls-panel {
+        display: flex;
+        flex-direction: column;
+        gap: 15px;
+        padding: 15px;
+        background-color: #1E1E1E;
+        border-radius: 8px;
+        text-align: left;
+        width: 220px;
+    }
+    .control-group { border-bottom: 1px solid #444; padding-bottom: 15px; margin-bottom: 15px; }
+    .control-group:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
+    .control-group h3 { margin-top: 0; font-size: 1em; color: #8C9EFF; }
+
+    label { display: block; margin: 10px 0 5px; color: #BDBDBD; }
+    input[type="number"] { width: 60px; padding: 5px; background: #333; color: #fff; border: 1px solid #555; border-radius: 4px; }
+    button { width: 100%; padding: 10px 15px; font-size: 14px; cursor: pointer; border: none; border-radius: 5px; background-color: #3F51B5; color: white; margin-top: 5px; }
+    button:hover { background-color: #303F9F; }
+    
+    .toolbar button {
+        background: #444;
+        margin-bottom: 5px;
+    }
+    .toolbar button.selected {
+        background: #0077cc;
+        color: white;
+    }
+    .color-input-group { display: flex; justify-content: space-between; align-items: center; }
+    .color-input-group label { margin: 0; }
+    @media (max-width: 760px) {
+        body { padding: 12px; }
+        #main-container { flex-direction: column; align-items: stretch; }
+        .controls-panel { width: auto; }
+        .canvas-scroll { overflow: auto; }
+    }
+</style>
+</head>
+<body>
+<h2>Kolam Editor</h2>
+<div id="main-container">
+    <div class="controls-panel">
+        <div class="control-group">
+            <h3>Grid</h3>
+            <label>Rows: <input type="number" id="rows" value="5" min="1" max="16"></label>
+            <label>Cols: <input type="number" id="cols" value="5" min="1" max="16"></label>
+            <button id="generateGridBtn">Generate Grid</button>
+            <button id="removeGridBtn" style="background-color: #616161;">Remove Grid</button>
+            <p id="gridStatus" role="status" style="color:#ffb6a8;min-height:1em;margin:6px 0"></p>
+        </div>
+        <div class="control-group toolbar">
+            <h3>Tools</h3>
+            <button id="lineBtn">Line</button>
+            <button id="rectBtn">Rectangle</button>
+            <button id="circleBtn">Circle</button>
+            <button id="ellipseBtn">Ellipse</button>
+            <button id="triBtn">Triangle</button>
+            <button id="curveBtn">Curve</button>
+            <button id="polygonBtn">Polygon</button>
+            <button id="fillBtn">Fill</button>
+            <button id="dotBtn">Dot</button>
+            <button id="snapBtn">Snap: OFF</button>
+        </div>
+        <div class="control-group">
+            <h3>Style</h3>
+            <div class="color-input-group">
+                <label for="colorPicker">Line:</label><input type="color" id="colorPicker" value="#ffffff">
+            </div>
+            <div class="color-input-group">
+                <label for="fillColorPicker">Fill:</label><input type="color" id="fillColorPicker" value="#E91E63">
+            </div>
+            <label>Line Width: <input type="number" id="widthPicker" value="2" min="1" max="10"></label>
+        </div>
+        <div class="control-group">
+            <h3>Actions</h3>
+            <button id="undoBtn" style="background-color: #f44336;">Undo</button>
+            <button id="redoBtn">Redo</button>
+            <button id="clearBtn" style="background-color: #FFC107;">Clear</button>
+        </div>
+        <div class="control-group">
+            <h3>Save / Manage</h3>
+            <button id="saveBtn" style="background-color: #4CAF50;">Save Current Design</button>
+            <div id="delete-section">
+                <label for="deleteNameInput" style="margin-top: 15px;">Delete by Name:</label>
+                <input type="text" id="deleteNameInput" placeholder="Enter Kolam name..." style="width: 100%; padding: 8px; box-sizing: border-box; background: #333; color: #fff; border: 1px solid #555; border-radius: 4px; margin-bottom: 5px;">
+                <button id="deleteKolamBtn" style="background-color: #d32f2f;">Delete</button>
+            </div>
+        </div>
+    </div>
+    <div class="canvas-scroll"><div id="canvas-container">
+        <canvas id="bg-canvas" width="900" height="600"></canvas>
+        <canvas id="main-canvas" width="900" height="600"></canvas>
+    </div></div>
+</div>
+
+<script>
+const mainCanvas=document.getElementById("main-canvas");
+const ctx=mainCanvas.getContext("2d");
+const bgCanvas=document.getElementById("bg-canvas");
+const bgCtx=bgCanvas.getContext("2d"); // The background canvas for fills
+let shapes=[], fills=[], undoStack=[], redoStack=[], gridDots=[];
+let currentTool=null, drawing=false, startX, startY, selectedShape=null, draggingHandle=null;
+let pendingChange=false;
+let snapEnabled=false;
+const colorPicker=document.getElementById("colorPicker");
+let backgroundColor = 'black'; // New variable to track background color
+const widthPicker=document.getElementById("widthPicker");
+const fillColorPicker=document.getElementById("fillColorPicker");
+
+// --- Grid ---
+function generateGrid() {
+  const rows=Number(document.getElementById("rows").value);
+  const cols=Number(document.getElementById("cols").value);
+  if(!Number.isInteger(rows)||!Number.isInteger(cols)||rows<1||cols<1||rows>16||cols>16){
+    document.getElementById('gridStatus').textContent='Use 1–16 rows and columns.';
+    return;
+  }
+  document.getElementById('gridStatus').textContent='';
+  
+  // Create a temporary canvas to hold the old background data
+  const tempCanvas = document.createElement('canvas');
+  tempCanvas.width = bgCanvas.width;
+  tempCanvas.height = bgCanvas.height;
+  tempCanvas.getContext('2d').drawImage(bgCanvas, 0, 0);
+
+  const padding=50;
+  const scale=50;
+  const requiredWidth = Math.max(500, (cols - 1) * scale + padding * 2);
+  const requiredHeight = Math.max(500, (rows - 1) * scale + padding * 2);
+  mainCanvas.width = bgCanvas.width = requiredWidth;
+  mainCanvas.height = bgCanvas.height = requiredHeight;
+  document.getElementById('canvas-container').style.width=requiredWidth+'px';
+  document.getElementById('canvas-container').style.height=requiredHeight+'px';
+  gridDots=[];
+  const offsetX=(mainCanvas.width-(cols-1)*scale)/2;
+  const offsetY=(mainCanvas.height-(rows-1)*scale)/2;
+  for(let r=0;r<rows;r++){
+    for(let c=0;c<cols;c++){
+      const x=offsetX+c*scale;
+      const y=offsetY+r*scale;
+      gridDots.push({x,y});
+    }
+  }
+  // Re-enable tools when a grid is generated
+  ["line","rect","circle","ellipse","tri","curve","dot","snap"].forEach(t => {
+    document.getElementById(t + "Btn").disabled = false;
+  });
+  // Clear the newly sized background canvas and draw the old content back onto it.
+  bgCtx.fillStyle = backgroundColor;
+  bgCtx.fillRect(0, 0, bgCanvas.width, bgCanvas.height);
+  bgCtx.drawImage(tempCanvas, 0, 0);
+  redraw();
+}
+function removeGrid(){ 
+  gridDots=[]; // Remove the visual grid
+
+  // Disable shape creation tools and select the Fill tool
+  ["line","rect","circle","ellipse","tri","curve","dot","snap"].forEach(t => {
+    document.getElementById(t + "Btn").disabled = true;
+  });
+  selectTool("fill");
+
+  // Redraw the main canvas without the grid dots
+  redraw(); 
+  // Now, clear the background and redraw all the fills.
+  // This will fill in the areas where the dots used to be.
+  bgCtx.fillStyle = backgroundColor;
+  bgCtx.fillRect(0, 0, bgCanvas.width, bgCanvas.height);
+  drawFillsFromData();
+  pushUndo();
+}
+document.getElementById("generateGridBtn").onclick=generateGrid;
+document.getElementById("removeGridBtn").onclick=removeGrid;
+
+// --- Tool selection ---
+function selectTool(tool){
+  currentTool=tool;
+  document.querySelectorAll(".toolbar button").forEach(b=>b.classList.remove("selected"));
+  if(tool && tool!=="snap") document.getElementById(tool+"Btn").classList.add("selected");
+  selectedShape=null;
+  redraw();
+}
+["line","rect","circle","ellipse","tri","curve","polygon","dot", "fill"].forEach(t=>{
+  document.getElementById(t+"Btn").onclick=()=>selectTool(t);
+});
+
+// --- Snap toggle ---
+document.getElementById("snapBtn").onclick = () => {
+  snapEnabled = !snapEnabled;
+  document.getElementById("snapBtn").innerText = snapEnabled ? "Snap: ON" : "Snap: OFF";
+};
+
+// --- Snap function ---
+function snapToDot(x, y) {
+  if(!snapEnabled) return {x,y};
+  const SNAP_THRESHOLD = 15;
+  let nearest=null, best=SNAP_THRESHOLD;
+  for(const d of gridDots){
+    const dist = Math.hypot(x - d.x, y - d.y);
+    if(dist <= best){nearest=d;best=dist;}
+  }
+  return nearest ? {x:nearest.x,y:nearest.y} : {x,y};
+}
+
+// --- Path ---
+function pathForShape(s){
+  const path=new Path2D();
+  if(s.type==="line") { path.moveTo(s.x1,s.y1); path.lineTo(s.x2,s.y2); }
+  else if(s.type==="rect") { path.rect(Math.min(s.x1,s.x2),Math.min(s.y1,s.y2), Math.abs(s.x2-s.x1), Math.abs(s.y2-s.y1)); }
+  else if(s.type==="circle") { const r=Math.hypot(s.x2-s.x1,s.y2-s.y1); path.arc(s.x1,s.y1,r,0,Math.PI*2); }
+  else if(s.type==="ellipse") { path.ellipse(s.x1,s.y1,Math.abs(s.x2-s.x1),Math.abs(s.y2-s.y1),0,0,Math.PI*2); }
+  else if(s.type==="tri") { 
+      const dx = s.x2 - s.x1;
+      const dy = s.y2 - s.y1;
+      if (Math.abs(dx) > Math.abs(dy)) { // Wider than it is tall, point left/right
+          const apexX = dx > 0 ? s.x2 : s.x1; // The point of the triangle is on the right or left edge
+          const baseX = dx > 0 ? s.x1 : s.x2; // The flat base is on the opposite side
+          path.moveTo(apexX, (s.y1 + s.y2) / 2); path.lineTo(baseX, s.y1); path.lineTo(baseX, s.y2);
+      } else { // Taller than it is wide, point up/down
+          const apexY = dy > 0 ? s.y2 : s.y1; // The point of the triangle is on the top or bottom edge
+          const baseY = dy > 0 ? s.y1 : s.y2; // The flat base is on the opposite side
+          path.moveTo((s.x1 + s.x2) / 2, apexY); path.lineTo(s.x1, baseY); path.lineTo(s.x2, baseY);
+      }
+      path.closePath(); 
+  }
+  else if(s.type==="polygon" && s.points.length > 0) {
+      path.moveTo(s.points[0].x, s.points[0].y);
+      for(let i = 1; i < s.points.length; i++) {
+          path.lineTo(s.points[i].x, s.points[i].y);
+      }
+      if(s.closed) path.closePath();
+  }
+  else if(s.type==="dot") { path.arc(s.x, s.y, 4, 0, Math.PI*2); } // Treat dots as small circles
+  else if(s.type==="curve") { path.moveTo(s.x1,s.y1); path.quadraticCurveTo(s.cx,s.cy,s.x2,s.y2); }
+  return path;
+}
+
+// --- Draw / Edit ---
+mainCanvas.addEventListener("mousedown",e=>{
+  const x=e.offsetX, y=e.offsetY;
+
+  // Handle dot tool
+  if(currentTool==="dot"){
+    const pos = snapToDot(x,y);
+    const dotColor = colorPicker.value;
+    const shape={type:"dot",x:pos.x,y:pos.y,color:dotColor,width:parseInt(widthPicker.value)};
+    shapes.push(shape);
+    pushUndo();
+    redraw();
+    return;
+  }
+
+  // Handle fill tool
+  if(currentTool==="fill"){
+    const fillColor = hexToRgb(fillColorPicker.value);
+    // The user action of filling. We pass `isAction=true` to ensure it gets added to the undo stack.
+    // Calls from drawFillsFromData will not be considered new actions.
+    const isShapeClick = shapes.some(s => ctx.isPointInPath(pathForShape(s), x, y));
+    if (isShapeClick) {
+        fills.push({ x: x, y: y, color: fillColorPicker.value });
+    }
+    floodFill(x, y, fillColor, true);
+    return;
+  }
+
+  // Handle polygon tool
+  if (currentTool === 'polygon') {
+    const pos = snapToDot(x, y);
+    // If we are not drawing a polygon, start a new one
+    if (!selectedShape || selectedShape.type !== 'polygon' || selectedShape.closed) {
+        const shape = { type: 'polygon', points: [pos], closed: false, color: colorPicker.value, width: parseInt(widthPicker.value) };
+        shapes.push(shape);
+        selectedShape = shape;
+        drawing = true; // To preview the next line segment
+        pushUndo();
+    } else { // Add a point to the existing polygon
+        // Check if we are closing the polygon
+        const firstPoint = selectedShape.points[0];
+        if (Math.hypot(pos.x - firstPoint.x, pos.y - firstPoint.y) < 10 && selectedShape.points.length > 2) {
+            selectedShape.closed = true;
+            drawing = false; // Stop previewing
+            pushUndo();
+            selectTool(null); // Deselect polygon tool
+        } else {
+            selectedShape.points.push(pos);
+            pushUndo();
+        }
+    }
+    redraw();
+    return;
+  }
+
+  // Handle shape edit
+  if(selectedShape){
+    for(const h of getHandles(selectedShape)){
+      if(Math.abs(x-h.x)<6 && Math.abs(y-h.y)<6){ draggingHandle=h; drawing=true; pendingChange=true; return; }
+    }
+  }
+  const hit=shapes.findLast(s=>{
+      if (s.type === 'dot') return false;
+      const path = pathForShape(s);
+      // For open shapes or polygons, check the stroke. For other closed shapes, check the path.
+      if (s.type === 'line' || s.type === 'curve' || s.type === 'polygon') {
+          ctx.lineWidth = Math.max(s.width || 1, 8); // Make lines/polygons easier to click
+          return ctx.isPointInStroke(path, x, y);
+      }
+      return ctx.isPointInPath(path, x, y);
+  });
+  if(hit){ selectedShape=hit; startX=x; startY=y; hit.moving=true; drawing=true; pendingChange=true; return; }
+
+  // Start new shape
+  if(currentTool && currentTool!=="dot"){
+    drawing=true; startX=x; startY=y;
+    const start = snapToDot(x,y);
+    let shape;
+    let baseShape = {type:currentTool, x1:start.x, y1:start.y, x2:start.x, y2:start.y, color:colorPicker.value, width:parseInt(widthPicker.value)};
+    if(currentTool==="curve"){
+      shape = {...baseShape, cx:start.x, cy:start.y};
+    } else {
+      shape = baseShape;
+    }
+    shapes.push(shape); selectedShape=shape; pendingChange=true;
+  }
+});
+
+mainCanvas.addEventListener("mousemove",e=>{
+  if(!drawing || !selectedShape) return;
+  let {x, y} = {x: e.offsetX, y: e.offsetY};
+
+  // Preview line for polygon tool
+  if (selectedShape.type === 'polygon' && !selectedShape.closed) {
+      redraw(); // Redraw existing shape
+      const lastPoint = selectedShape.points[selectedShape.points.length - 1];
+      ctx.beginPath(); ctx.moveTo(lastPoint.x, lastPoint.y); ctx.lineTo(x, y); ctx.strokeStyle = 'grey'; ctx.setLineDash([5, 5]); ctx.stroke(); ctx.setLineDash([]);
+      return;
+  }
+  if(draggingHandle){
+    if (selectedShape.type === 'polygon') {
+        // Special handling for nested polygon points
+        selectedShape.points[draggingHandle.pointIndex].x = x;
+        selectedShape.points[draggingHandle.pointIndex].y = y;
+    } else {
+        selectedShape[draggingHandle.propX]=x;
+        selectedShape[draggingHandle.propY]=y;
+    }
+  } else if(selectedShape.moving){
+    const dx=x-startX, dy=y-startY;
+    ["x1","x2","y1","y2","cx","cy"].forEach(k=>{
+      if(selectedShape[k]!==undefined){
+        if(k.includes("x")) selectedShape[k]+=dx;
+        else if(k.includes("y")) selectedShape[k]+=dy;
+      }
+    });
+    startX=x; startY=y;
+  } else {
+    const end = snapToDot(x,y);
+    if(selectedShape.type==="curve"){ 
+      selectedShape.x2=end.x; selectedShape.y2=end.y; 
+      selectedShape.cx=(selectedShape.x1+end.x)/2; selectedShape.cy=(selectedShape.y1+end.y)/2;
+    } else{ selectedShape.x2=end.x; selectedShape.y2=end.y; }
+  }
+  redraw();
+});
+
+mainCanvas.addEventListener("mouseup",()=>{ 
+  if (currentTool === 'fill') { // Don't redraw after a fill, it would erase it.
+    drawing = false;
+    return; 
+  }
+  const commit=pendingChange && drawing;
+  drawing=false; if(selectedShape) delete selectedShape.moving; draggingHandle=null; redraw();
+  if(commit) pushUndo();
+  pendingChange=false;
+});
+
+function getHandles(s){
+  if(s.type==="dot") return [{x:s.x,y:s.y,propX:"x",propY:"y"}];
+  if(s.type==="line") return [{x:s.x1,y:s.y1,propX:"x1",propY:"y1"},{x:s.x2,y:s.y2,propX:"x2",propY:"y2"}];
+  if(s.type==="curve") return [{x:s.x1,y:s.y1,propX:"x1",propY:"y1"},{x:s.x2,y:s.y2,propX:"x2",propY:"y2"},{x:s.cx,y:s.cy,propX:"cx",propY:"cy"}];
+  if(s.type==="polygon") return s.points.map((p,i)=>({x:p.x, y:p.y, pointIndex: i}));
+  return [{x:s.x1,y:s.y1,propX:"x1",propY:"y1"},{x:s.x2,y:s.y2,propX:"x2",propY:"y2"}];
+}
+
+function redraw(){
+  const centerX = mainCanvas.width / 2;
+  const centerY = mainCanvas.height / 2;
+
+  // Clear main canvas
+  ctx.clearRect(0,0,mainCanvas.width,mainCanvas.height);
+
+  // Draw shape outlines
+  for(const s of shapes){
+    ctx.strokeStyle = s.color;
+    ctx.lineWidth = s.width;
+    const path = pathForShape(s);
+    ctx.stroke(path);
+  }
+  // Grid dots (drawn last to not interfere with hit detection)
+  ctx.fillStyle="white";
+  for(const d of gridDots) ctx.beginPath(),ctx.arc(d.x,d.y,4,0,Math.PI*2),ctx.fill();
+
+  // Draw handles for selected shape (un-rotated)
+  if(selectedShape){
+    ctx.fillStyle="white"; 
+    for(const h of getHandles(selectedShape)) {
+        ctx.fillRect(h.x - 3, h.y - 3, 6, 6);
+    }
+  }
+}
+
+// --- Flood Fill Logic ---
+function hexToRgb(hex) {
+    const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+    return result ? { r: parseInt(result[1], 16), g: parseInt(result[2], 16), b: parseInt(result[3], 16) } : null;
+}
+
+function floodFill(startX, startY, fillColor, isAction = false) {
+    // Get image data from both canvases to respect the outlines on mainCanvas and fills on bgCanvas
+    const mainImageData = ctx.getImageData(0, 0, mainCanvas.width, mainCanvas.height);
+    const bgImageData = bgCtx.getImageData(0, 0, bgCanvas.width, bgCanvas.height);
+    const mainPixelData = mainImageData.data;
+    const bgPixelData = bgImageData.data;
+
+    const startIdx = (Math.floor(startY) * bgCanvas.width + Math.floor(startX)) * 4;
+
+    // Don't fill if clicking on an outline
+    if (mainPixelData[startIdx + 3] > 0) return;
+
+    const startColor = [bgPixelData[startIdx], bgPixelData[startIdx + 1], bgPixelData[startIdx + 2]];
+
+    // Don't fill if it's already the target color
+    if (fillColor && startColor[0] === fillColor.r && startColor[1] === fillColor.g && startColor[2] === fillColor.b) {
+        return;
+    }
+
+    // If the click is not inside any shape, it's a background fill.
+    const isShapeClick = shapes.some(s => {
+        const path = pathForShape(s);
+        const isClosed = ['rect', 'circle', 'ellipse', 'tri', 'dot', 'polygon'].includes(s.type) && s.closed !== false; // Dots are now fillable
+        return isClosed && ctx.isPointInPath(path, startX, startY);
+    });
+
+    if (!isShapeClick) {
+        // If no shape was filled, it means the background was filled.
+        backgroundColor = fillColorPicker.value;
+    }
+
+    const pixelStack = [[startX, startY]];
+
+    while (pixelStack.length) {
+        let [x, y] = pixelStack.pop();
+        x = Math.floor(x); y = Math.floor(y);
+        if (x < 0 || x >= bgCanvas.width || y < 0 || y >= bgCanvas.height) continue;
+
+        const currentIdx = (y * bgCanvas.width + x) * 4;
+
+        // Check for outline barrier on main canvas or if pixel is not the start color on background canvas
+        if (mainPixelData[currentIdx + 3] > 0) continue;
+        if (bgPixelData[currentIdx] !== startColor[0] || bgPixelData[currentIdx+1] !== startColor[1] || bgPixelData[currentIdx+2] !== startColor[2]) continue;
+
+        // Color the pixel on the background canvas
+        bgPixelData[currentIdx] = fillColor.r;
+        bgPixelData[currentIdx + 1] = fillColor.g;
+        bgPixelData[currentIdx + 2] = fillColor.b;
+
+        pixelStack.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
+    }
+    bgCtx.putImageData(bgImageData, 0, 0);
+    if (isAction) {
+        pushUndo(); // Save state only if it's a direct user action
+    }
+}
+
+
+// --- Undo/Redo
+function pushUndo(){ 
+    const state = { shapes: JSON.stringify(shapes), fills: JSON.stringify(fills), backgroundColor: backgroundColor };
+    undoStack.push(JSON.stringify(state)); 
+    redoStack.length=0; 
+}
+document.getElementById("undoBtn").onclick=()=>{
+  if(undoStack.length > 1){ 
+    redoStack.push(undoStack.pop()); 
+    const state = JSON.parse(undoStack[undoStack.length-1]);
+    shapes = JSON.parse(state.shapes);
+    fills = JSON.parse(state.fills || '[]');
+    backgroundColor = state.backgroundColor || 'black';
+    bgCtx.fillStyle = backgroundColor;
+    bgCtx.fillRect(0, 0, bgCanvas.width, bgCanvas.height);
+    drawFillsFromData();
+    selectedShape = null; 
+    redraw();
+  }
+};
+document.getElementById("redoBtn").onclick=()=>{
+  if(redoStack.length){ 
+    const shapesString = redoStack.pop(); 
+    undoStack.push(shapesString);
+    const state = JSON.parse(shapesString);
+    shapes = JSON.parse(state.shapes);
+    fills = JSON.parse(state.fills || '[]');
+    backgroundColor = state.backgroundColor || 'black';
+    bgCtx.fillStyle = backgroundColor;
+    bgCtx.fillRect(0, 0, bgCanvas.width, bgCanvas.height);
+    drawFillsFromData();
+    selectedShape = null; 
+    redraw();
+  }
+};
+
+function clearCanvas() {
+    shapes = [];
+    fills = [];
+    ctx.clearRect(0, 0, mainCanvas.width, mainCanvas.height);
+    backgroundColor = 'black';
+    bgCtx.fillStyle = 'black';
+    bgCtx.fillRect(0, 0, bgCanvas.width, bgCanvas.height);
+    pushUndo();
+    redraw();
+}
+
+function drawFillsFromData() {
+    // Re-apply all recorded fill actions. These are not new "actions" so they don't get added to undo stack.
+    for (const fill of fills) {
+        const rgbColor = hexToRgb(fill.color);
+        if (rgbColor) floodFill(fill.x, fill.y, rgbColor, false);
+    }
+}
+
+document.getElementById("clearBtn").onclick = clearCanvas;
+
+// --- Save JSON
+document.getElementById("saveBtn").onclick= async ()=>{
+  const name = prompt("Enter a name for this Kolam design:", "My New Kolam");
+  if (!name) return; // User cancelled
+
+  const rows = parseInt(document.getElementById("rows").value) || 1;
+  const cols = parseInt(document.getElementById("cols").value) || 1;
+
+    // Standardize shape data before saving
+    const shapesToSave = shapes.map(s => {
+        const newShape = {...s}; // Create a copy
+        if (s.type === 'circle') {
+            // Convert x1,y1,x2,y2 to x,y,r
+            newShape.x = s.x1;
+            newShape.y = s.y1;
+            newShape.r = Math.hypot(s.x2 - s.x1, s.y2 - s.y1);
+            delete newShape.x1;
+            delete newShape.y1;
+            delete newShape.x2;
+            delete newShape.y2;
+        } else if (s.type === 'ellipse') {
+            // Ellipse is already saved as x1,y1 (center) and x2,y2 (edge), which is fine.
+            // No change needed, but this is where you'd standardize if required.
+        }
+        // Other shapes like rect, line, tri are fine with x1,y1,x2,y2
+        return newShape;
+    });
+
+    const kolamData = {
+        kolam_name: name,
+        grid_size: [rows, cols],
+        backgroundColor: backgroundColor,
+        shapes: shapesToSave,
+        fills: fills // Save the new fills array
+    };
+
+    try {
+        const response = await fetch('/api/save_kolam', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(kolamData)
+        });
+        const result = await response.json();
+        if (response.ok) {
+            alert(result.message || 'Kolam saved successfully!');
+            // Now, trigger the PNG download
+            downloadCanvasAsPNG(name);
+        } else {
+            alert(`Error saving: ${result.message}`);
+        }
+    } catch (error) {
+        console.error('Error saving kolam:', error);
+        alert('Failed to save kolam. See console for details.');
+    }
+};
+
+function downloadCanvasAsPNG(kolamName) {
+    const tempCanvas = document.createElement('canvas');
+    tempCanvas.width = mainCanvas.width;
+    tempCanvas.height = mainCanvas.height;
+    const tempCtx = tempCanvas.getContext('2d');
+    tempCtx.drawImage(bgCanvas, 0, 0); // Draw the background (fills)
+    tempCtx.drawImage(mainCanvas, 0, 0); // Draw the foreground (outlines)
+    const link = document.createElement('a');
+    link.download = (kolamName || 'kolam').replace(/ /g, '_') + '.png';
+    link.href = tempCanvas.toDataURL('image/png');
+    link.click();
+}
+
+document.getElementById("deleteKolamBtn").onclick = async () => {
+    const nameInput = document.getElementById('deleteNameInput');
+    const name = nameInput.value.trim();
+    if (!name) {
+        alert("Please enter a Kolam name to delete.");
+        return;
+    }
+
+    if (confirm(`Are you sure you want to delete the kolam named "${name}"? This cannot be undone.`)) {
+        try {
+            const response = await fetch('/api/delete_kolam', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ kolam_name: name })
+            });
+            const result = await response.json();
+            alert(result.message || 'Action completed.');
+            nameInput.value = ''; // Clear input after action
+        } catch (error) {
+            console.error('Error deleting kolam:', error);
+            alert('Failed to delete kolam. See console for details.');
+        }
+    }
+};
+
+async function loadKolamForEditing(kolamName) {
+    try {
+        const response = await fetch(`/api/get_kolam?kolam_name=${encodeURIComponent(kolamName)}`);
+        if (!response.ok) {
+            const err = await response.json();
+            alert(`Error loading kolam: ${err.error}`);
+            return;
+        }
+        const kolam = await response.json();
+
+        // Set grid size inputs
+        document.getElementById("rows").value = kolam.grid_size[0];
+        document.getElementById("cols").value = kolam.grid_size[1];
+        generateGrid(); // This will set canvas size and grid dots
+
+        // Set background color
+        backgroundColor = kolam.backgroundColor || 'black';
+        fills = kolam.fills || []; // Load fills
+
+        // Convert shapes from saved format to editor format
+        shapes = (kolam.shapes || []).map(s => {
+            const newShape = {...s};
+            if (s.type === 'circle' && s.r !== undefined) {
+                // Convert x,y,r back to x1,y1,x2,y2 for the editor
+                newShape.x1 = s.x;
+                newShape.y1 = s.y;
+                newShape.x2 = s.x + s.r;
+                newShape.y2 = s.y;
+                delete newShape.x;
+                delete newShape.y;
+                delete newShape.r;
+            }
+            return newShape;
+        });
+
+        document.querySelector('#saveBtn').textContent = `Save Over "${kolamName}"`;
+        redraw();
+        // Draw fills from the loaded data
+        bgCtx.fillStyle = backgroundColor;
+        bgCtx.fillRect(0, 0, bgCanvas.width, bgCanvas.height);
+        drawFillsFromData();
+        pushUndo(); // Set initial state for undo
+    } catch (error) {
+        console.error("Failed to load kolam for editing:", error);
+        alert("Could not load the kolam. Please check the console for details.");
+    }
+}
+
+// Init
+const urlParams = new URLSearchParams(window.location.search);
+const kolamNameToLoad = urlParams.get('kolam_name');
+if (kolamNameToLoad) {
+    loadKolamForEditing(kolamNameToLoad);
+} else {
+    generateGrid();
+    pushUndo();
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Kolam Collection</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #121212;
+            color: #E0E0E0;
+            text-align: center;
+            margin: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+        #bg-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 0;
+        }
+        .container {
+            max-width: 400px;
+            margin: 0 auto;
+            padding: 40px;
+            background-color: #1E1E1E;
+            border-radius: 8px;
+            box-shadow: 0 8px 16px rgba(0,0,0,0.3);
+            position: relative; /* Ensure container is on top of canvas */
+            z-index: 1;
+        }
+        h1 {
+            color: #E0E0E0;
+            margin-top: 0;
+            margin-bottom: 30px;
+        }
+        .input-group {
+            margin-bottom: 20px;
+            text-align: left;
+        }
+        label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: bold;
+            color: #BDBDBD;
+        }
+        input[type="number"] {
+            width: 100%;
+            padding: 10px;
+            box-sizing: border-box;
+            background: #333;
+            color: #fff;
+            border: 1px solid #555;
+            border-radius: 4px;
+            font-size: 16px;
+        }
+        input[type="text"] {
+            width: 100%;
+            padding: 10px;
+            box-sizing: border-box;
+            background: #333;
+            color: #fff;
+            border: 1px solid #555;
+            border-radius: 4px;
+            font-size: 16px;
+        }
+        .button-group {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            margin-top: 30px;
+        }
+        .action-button {
+            display: block;
+            width: 100%;
+            padding: 15px;
+            font-size: 16px;
+            color: white;
+            text-decoration: none;
+            border-radius: 5px;
+            transition: background-color 0.2s;
+            border: none;
+            cursor: pointer;
+        }
+        #viewBtn { background-color: #3F51B5; }
+        #viewBtn:hover { background-color: #303F9F; }
+        #createBtn { background-color: #4CAF50; }
+        #createBtn:hover {
+            background-color: #45a049;
+        }
+        #imageBtn { background-color: #ff9800; }
+        #imageBtn:hover { background-color: #f57c00; }
+    </style>
+</head>
+<body>
+    <canvas id="bg-canvas"></canvas>
+    <div class="container">
+        <h1>View a Kolam</h1>
+        <div class="input-group">
+            <label for="rows">Rows:</label>
+            <input type="number" id="rows" value="7">
+        </div>
+        <div class="input-group">
+            <label for="cols">Cols:</label>
+            <input type="number" id="cols" value="7">
+        </div>
+        <div class="button-group">
+            <button id="viewBtn" class="action-button">View Kolam</button>
+            <a href="/create" id="createBtn" class="action-button">Create New Kolam</a>
+            <a href="/upload" id="imageBtn" class="action-button">Generate from Image</a>
+        </div>
+
+        <form action="/search" method="post" class="input-group" style="margin-top: 30px; border-top: 1px solid #444; padding-top: 20px;">
+            <label for="kolam_name">Search by Name:</label>
+            <input type="text" id="kolam_name" name="kolam_name">
+            <button type="submit" class="action-button" style="margin-top: 10px; background-color: #008CBA;">Search</button>
+        </form>
+        {% if error %}
+            <p style="color: #F44336; margin-top: 15px;">{{ error }}</p>
+        {% endif %}
+
+    </div>
+    <script>
+        document.getElementById('viewBtn').addEventListener('click', () => {
+            const rows = document.getElementById('rows').value;
+            const cols = document.getElementById('cols').value;
+            if (rows && cols) {
+                window.location.href = `/gallery?rows=${rows}&cols=${cols}`;
+            }
+        });
+
+        // --- Starfield Animation ---
+        const bgCanvas = document.getElementById('bg-canvas');
+        const bgCtx = bgCanvas.getContext('2d');
+
+        let stars = [];
+        const numStars = 300;
+        let width, height;
+
+        function resizeCanvas() {
+            width = bgCanvas.width = window.innerWidth;
+            height = bgCanvas.height = window.innerHeight;
+            stars = [];
+            for (let i = 0; i < numStars; i++) {
+                stars.push({
+                    x: Math.random() * width,
+                    y: Math.random() * height,
+                    z: Math.random() * width, // Depth
+                });
+            }
+        }
+
+        function animate() {
+            bgCtx.fillStyle = '#121212'; // Black background
+            bgCtx.fillRect(0, 0, width, height);
+
+            bgCtx.fillStyle = 'white';
+            const speed = 1;
+
+            stars.forEach(star => {
+                star.z -= speed;
+
+                if (star.z <= 0) {
+                    star.z = width; // Reset star to the back
+                    star.x = Math.random() * width;
+                    star.y = Math.random() * height;
+                }
+
+                const k = 128 / star.z;
+                const px = star.x * k + width / 2;
+                const py = star.y * k + height / 2;
+
+                if (px >= 0 && px <= width && py >= 0 && py <= height) {
+                    const size = (1 - star.z / width) * 4;
+                    bgCtx.beginPath();
+                    bgCtx.arc(px, py, size / 2, 0, Math.PI * 2);
+                    bgCtx.fill();
+                }
+            });
+
+            requestAnimationFrame(animate);
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+        animate();
+    </script>
+</body>
+</html>
